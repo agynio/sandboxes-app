@@ -68,7 +68,21 @@ export function SandboxTerminal({
     fitRef.current = fitAddon;
     term.loadAddon(fitAddon);
     term.open(host);
-    fitAddon.fit();
+
+    const safeFit = () => {
+      try {
+        fitAddon.fit();
+      } catch {
+        // Detached, or no measurable box yet.
+      }
+    };
+
+    // Fitting synchronously measures a box the browser has not finished laying
+    // out, and rows computed from a too-tall box leave the last one clipped by
+    // the overflow. A frame later the height is final.
+    const initialFit = requestAnimationFrame(safeFit);
+    // Cell height is a font metric, so a late webfont changes how many rows fit.
+    void document.fonts?.ready.then(safeFit).catch(() => undefined);
 
     const session = new TerminalSession({
       onOutput: (bytes) => term.write(bytes),
@@ -96,18 +110,13 @@ export function SandboxTerminal({
       return true;
     });
 
-    const observer = new ResizeObserver(() => {
-      try {
-        fitAddon.fit();
-      } catch {
-        // fit() throws while the pane is detached or has no measurable size.
-      }
-    });
+    const observer = new ResizeObserver(safeFit);
     observer.observe(host);
 
     void session.open({ workloadId, containerName, cols: term.cols, rows: term.rows });
 
     return () => {
+      cancelAnimationFrame(initialFit);
       observer.disconnect();
       dataSub.dispose();
       resizeSub.dispose();
@@ -161,11 +170,13 @@ export function SandboxTerminal({
         </div>
       ) : null}
       <div
-        ref={hostRef}
         className="min-h-0 w-full flex-1 overflow-hidden p-3"
         style={{ backgroundColor: 'var(--terminal-background)' }}
-        data-testid="sandbox-terminal-host"
-      />
+      >
+        {/* Padding lives on the wrapper: FitAddon derives rows from this
+            element's own height, so anything inset here costs a row. */}
+        <div ref={hostRef} className="h-full w-full" data-testid="sandbox-terminal-host" />
+      </div>
     </div>
   );
 }

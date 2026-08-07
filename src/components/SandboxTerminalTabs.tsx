@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
+import { closeTab as closeTabState, fallbackLabel, openTab, type TerminalTab } from '@/lib/terminalTabs';
 import { cn } from '@/lib/utils';
 
 /**
@@ -12,11 +13,9 @@ import { cn } from '@/lib/utils';
  * one would kill its shell and lose its scrollback.
  */
 
-type Tab = { id: number };
-
 export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   const nextId = useRef(2);
-  const [tabs, setTabs] = useState<Tab[]>([{ id: 1 }]);
+  const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, ordinal: 1 }]);
   const [activeId, setActiveId] = useState(1);
   // What each shell announces about itself, keyed by tab.
   const [labels, setLabels] = useState<Record<number, string>>({});
@@ -35,24 +34,20 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
 
   const addTab = useCallback(() => {
     const id = nextId.current++;
-    setTabs((current) => [...current, { id }]);
+    setTabs((current) => openTab(current, id));
     setActiveId(id);
   }, []);
 
-  const closeTab = useCallback((id: number) => {
-    setTabs((current) => {
-      if (current.length === 1) return current;
-      const index = current.findIndex((tab) => tab.id === id);
-      const remaining = current.filter((tab) => tab.id !== id);
+  const closeTab = useCallback(
+    (id: number) => {
+      const result = closeTabState(tabs, id, activeId);
+      if (result.tabs === tabs) return;
+      setTabs(result.tabs);
+      setActiveId(result.activeId);
       setLabels(({ [id]: _closed, ...rest }) => rest);
-      setActiveId((active) => {
-        if (active !== id) return active;
-        // Focus follows the neighbour on the left, or the new first tab.
-        return (remaining[index - 1] ?? remaining[0]).id;
-      });
-      return remaining;
-    });
-  }, []);
+    },
+    [tabs, activeId],
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -62,11 +57,11 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
         aria-label="Terminal sessions"
         data-testid="terminal-tabs"
       >
-        {tabs.map((tab, index) => {
+        {tabs.map((tab) => {
           const isActive = tab.id === activeId;
           // A shell that announces nothing -- a bare sh in a minimal image --
-          // keeps its position as its name.
-          const fallback = `Shell ${index + 1}`;
+          // keeps the number it opened with.
+          const fallback = fallbackLabel(tab);
           const label = labels[tab.id] ?? fallback;
           return (
             <div
@@ -85,17 +80,17 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
                 onClick={() => setActiveId(tab.id)}
                 className="max-w-40 truncate"
                 title={label === fallback ? undefined : label}
-                data-testid={`terminal-tab-${index + 1}`}
+                data-testid={`terminal-tab-${tab.ordinal}`}
               >
                 {label}
               </button>
               {tabs.length > 1 ? (
                 <button
                   type="button"
-                  aria-label={`Close shell ${index + 1}`}
+                  aria-label={`Close ${label}`}
                   className="rounded opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                   onClick={() => closeTab(tab.id)}
-                  data-testid={`terminal-tab-close-${index + 1}`}
+                  data-testid={`terminal-tab-close-${tab.ordinal}`}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
