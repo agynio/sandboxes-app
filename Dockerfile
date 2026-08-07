@@ -8,6 +8,10 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
+# corepack fetches the pnpm named in packageManager on first use, and asks
+# before doing so unless told not to — a prompt no build has anyone to answer.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
 RUN corepack enable
 
 COPY package.json pnpm-lock.yaml .npmrc ./
