@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeTab, fallbackLabel, openTab, type TerminalTab } from '@/lib/terminalTabs';
+import { closeTab, fallbackLabel, moveTab, openTab, type TerminalTab } from '@/lib/terminalTabs';
 
 const three: TerminalTab[] = [
   { id: 1, ordinal: 1 },
@@ -41,5 +41,30 @@ describe('closeTab', () => {
 
   it('ignores an id that is not open', () => {
     expect(closeTab(three, 99, 1).tabs).toBe(three);
+  });
+});
+
+describe('moveTab', () => {
+  it('moves a tab left, taking its name with it', () => {
+    expect(moveTab(three, 3, 0).map(fallbackLabel)).toEqual(['Shell 3', 'Shell 1', 'Shell 2']);
+  });
+
+  it('moves a tab right', () => {
+    expect(moveTab(three, 1, 2).map(fallbackLabel)).toEqual(['Shell 2', 'Shell 3', 'Shell 1']);
+  });
+
+  it('clamps past either end instead of dropping the tab', () => {
+    expect(moveTab(three, 1, -5).map((tab) => tab.id)).toEqual([1, 2, 3]);
+    expect(moveTab(three, 1, 99).map((tab) => tab.id)).toEqual([2, 3, 1]);
+  });
+
+  it('returns the same array when nothing moves, so dragover does not churn state', () => {
+    expect(moveTab(three, 2, 1)).toBe(three);
+    expect(moveTab(three, 99, 0)).toBe(three);
+  });
+
+  it('leaves reordering independent of which tab is active', () => {
+    const reordered = moveTab(three, 3, 0);
+    expect(closeTab(reordered, 3, 3).activeId).toBe(1);
   });
 });

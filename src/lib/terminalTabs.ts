@@ -37,3 +37,20 @@ export function closeTab(tabs: TerminalTab[], id: number, activeId: number): Clo
 export function fallbackLabel(tab: TerminalTab): string {
   return `Shell ${tab.ordinal}`;
 }
+
+/**
+ * Moves a tab to a position, where `toIndex` is its index in the result.
+ * Returns the original array when nothing would change, so a drag that hovers
+ * its own tab does not churn React state on every dragover event.
+ */
+export function moveTab(tabs: TerminalTab[], id: number, toIndex: number): TerminalTab[] {
+  const from = tabs.findIndex((tab) => tab.id === id);
+  if (from === -1) return tabs;
+  const to = Math.max(0, Math.min(toIndex, tabs.length - 1));
+  if (from === to) return tabs;
+
+  const next = [...tabs];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}

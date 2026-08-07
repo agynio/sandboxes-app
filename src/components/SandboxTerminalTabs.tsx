@@ -1,7 +1,13 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
-import { closeTab as closeTabState, fallbackLabel, openTab, type TerminalTab } from '@/lib/terminalTabs';
+import {
+  closeTab as closeTabState,
+  fallbackLabel,
+  moveTab,
+  openTab,
+  type TerminalTab,
+} from '@/lib/terminalTabs';
 import { cn } from '@/lib/utils';
 
 /**
@@ -17,6 +23,7 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   const nextId = useRef(2);
   const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, ordinal: 1 }]);
   const [activeId, setActiveId] = useState(1);
+  const [draggingId, setDraggingId] = useState<number | null>(null);
   // What each shell announces about itself, keyed by tab.
   const [labels, setLabels] = useState<Record<number, string>>({});
 
@@ -49,15 +56,27 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
     [tabs, activeId],
   );
 
+  const reorder = useCallback((id: number, toIndex: number) => {
+    setTabs((current) => moveTab(current, id, toIndex));
+  }, []);
+
+  /**
+   * Panels render in creation order, never in tab order. Reordering the strip
+   * would otherwise move these nodes in the DOM, and moving a live terminal —
+   * its canvas, viewport and attached session — is a risk that buys nothing:
+   * the panels are stacked on each other, so their order is invisible anyway.
+   */
+  const panels = useMemo(() => [...tabs].sort((a, b) => a.id - b.id), [tabs]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
-        className="flex items-center gap-1 border-b border-border bg-muted/40 px-2"
+        className="flex select-none items-center gap-1 border-b border-border bg-muted/40 px-2"
         role="tablist"
         aria-label="Terminal sessions"
         data-testid="terminal-tabs"
       >
-        {tabs.map((tab) => {
+        {tabs.map((tab, index) => {
           const isActive = tab.id === activeId;
           // A shell that announces nothing -- a bare sh in a minimal image --
           // keeps the number it opened with.
@@ -66,11 +85,32 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
           return (
             <div
               key={tab.id}
+              draggable
+              onDragStart={(event) => {
+                setDraggingId(tab.id);
+                event.dataTransfer.effectAllowed = 'move';
+                // Firefox starts no drag at all without payload on the transfer.
+                event.dataTransfer.setData('text/plain', String(tab.id));
+              }}
+              onDragOver={(event) => {
+                if (draggingId === null || draggingId === tab.id) return;
+                // Reorder live under the cursor rather than drawing an
+                // insertion marker: the result is its own preview.
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                reorder(draggingId, index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDraggingId(null);
+              }}
+              onDragEnd={() => setDraggingId(null)}
               className={cn(
-                'group flex items-center gap-1 rounded-t-md border-b-2 px-3 py-1.5 text-sm transition-colors',
+                'group flex cursor-grab items-center gap-1 rounded-t-md border-b-2 px-3 py-1.5 text-sm transition-colors active:cursor-grabbing',
                 isActive
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground',
+                draggingId === tab.id && 'opacity-50',
               )}
             >
               <button
@@ -78,6 +118,19 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveId(tab.id)}
+                // A native drag reaches no keyboard, and a strip that can only
+                // be reordered with a mouse cannot be reordered at all by
+                // someone not using one.
+                onKeyDown={(event) => {
+                  if (!event.altKey) return;
+                  if (event.key === 'ArrowLeft') {
+                    event.preventDefault();
+                    reorder(tab.id, index - 1);
+                  } else if (event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    reorder(tab.id, index + 1);
+                  }
+                }}
                 className="max-w-40 truncate"
                 title={label === fallback ? undefined : label}
                 data-testid={`terminal-tab-${tab.ordinal}`}
@@ -112,7 +165,7 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
       {/* Every tab stays mounted; only the active one is laid out. `hidden`
           would also stop the ResizeObserver, so visibility is done with sizing. */}
       <div className="relative min-h-0 flex-1">
-        {tabs.map((tab) => (
+        {panels.map((tab) => (
           <div
             key={tab.id}
             role="tabpanel"
