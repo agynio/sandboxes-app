@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
 import {
@@ -24,6 +24,9 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, ordinal: 1 }]);
   const [activeId, setActiveId] = useState(1);
   const [draggingId, setDraggingId] = useState<number | null>(null);
+  // The order to restore if the drag is cancelled rather than dropped.
+  const orderBeforeDragRef = useRef<TerminalTab[] | null>(null);
+  const droppedRef = useRef(false);
   // What each shell announces about itself, keyed by tab.
   const [labels, setLabels] = useState<Record<number, string>>({});
 
@@ -60,6 +63,38 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
     setTabs((current) => moveTab(current, id, toIndex));
   }, []);
 
+  const endDrag = useCallback((dropped: boolean) => {
+    if (dropped) droppedRef.current = true;
+    setDraggingId(null);
+  }, []);
+
+  /**
+   * A drag in flight is accepted anywhere on the page, not just over the strip.
+   * Releasing somewhere that accepts no drop is what makes the browser animate
+   * the drag image back to where the drag began — and by then the tab has
+   * already moved, so it flies back to a position that no longer means
+   * anything. Accepting everywhere means a release simply leaves the order
+   * where dragging put it.
+   */
+  useEffect(() => {
+    if (draggingId === null) return;
+    const accept = (event: DragEvent) => {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    };
+    const drop = (event: DragEvent) => {
+      event.preventDefault();
+      droppedRef.current = true;
+      setDraggingId(null);
+    };
+    document.addEventListener('dragover', accept);
+    document.addEventListener('drop', drop);
+    return () => {
+      document.removeEventListener('dragover', accept);
+      document.removeEventListener('drop', drop);
+    };
+  }, [draggingId]);
+
   /**
    * Panels render in creation order, never in tab order. Reordering the strip
    * would otherwise move these nodes in the DOM, and moving a live terminal —
@@ -84,7 +119,7 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
         }}
         onDrop={(event) => {
           event.preventDefault();
-          setDraggingId(null);
+          endDrag(true);
         }}
       >
         {tabs.map((tab, index) => {
@@ -98,6 +133,8 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
               key={tab.id}
               draggable
               onDragStart={(event) => {
+                orderBeforeDragRef.current = tabs;
+                droppedRef.current = false;
                 setDraggingId(tab.id);
                 event.dataTransfer.effectAllowed = 'move';
                 // Firefox starts no drag at all without payload on the transfer.
@@ -119,9 +156,18 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
               }}
               onDrop={(event) => {
                 event.preventDefault();
-                setDraggingId(null);
+                endDrag(true);
               }}
-              onDragEnd={() => setDraggingId(null)}
+              onDragEnd={() => {
+                // dragend without a drop means the drag was cancelled -- Escape,
+                // or the window losing it. Escape should put the tab back.
+                if (!droppedRef.current && orderBeforeDragRef.current) {
+                  setTabs(orderBeforeDragRef.current);
+                }
+                orderBeforeDragRef.current = null;
+                droppedRef.current = false;
+                endDrag(false);
+              }}
               className={cn(
                 'group flex cursor-grab items-center gap-1 rounded-t-md border-b-2 px-3 py-1.5 text-sm transition-colors active:cursor-grabbing',
                 isActive
