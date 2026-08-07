@@ -1,0 +1,139 @@
+version: v2beta1
+
+vars:
+  APP_NAMESPACE: platform
+  # Carries Node and already ships in the VM's image store, so this pulls
+  # nothing. Keep in sync with the image in patch_deployment below.
+  DEV_IMAGE: ghcr.io/agynio/devcontainer-agyn:sha-f739923
+
+functions:
+  patch_deployment: |-
+    echo "Patching sandboxes-app deployment for DevSpace..."
+    deploy=$(kubectl get deployment -n ${APP_NAMESPACE} -l app.kubernetes.io/name=sandboxes-app -o jsonpath='{.items[0].metadata.name}')
+    if [ -z "$deploy" ]; then
+      echo "ERROR: sandboxes-app deployment not found in ${APP_NAMESPACE}." >&2
+      return 1
+    fi
+    kubectl patch deployment "$deploy" -n ${APP_NAMESPACE} --type strategic --patch "$(cat <<'EOF'
+    spec:
+      template:
+        spec:
+          securityContext:
+            runAsUser: 1000
+            fsGroup: 1000
+          initContainers: []
+          volumes:
+            - name: data
+              emptyDir: {}
+          containers:
+            - name: sandboxes-app
+              image: ghcr.io/agynio/devcontainer-agyn:sha-f739923 # keep in sync with DEV_IMAGE
+              workingDir: /opt/app/data
+              livenessProbe: null
+              readinessProbe: null
+              startupProbe: null
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  elapsed=0
+                  while [ ! -f /opt/app/data/package.json ]; do
+                    sleep 1; elapsed=$((elapsed + 1))
+                    [ "$elapsed" -ge 120 ] && { echo "ERROR: sync timeout" >&2; exit 1; }
+                  done
+                  # The devcontainer's Node comes from a read-only Nix store, so
+                  # corepack cannot install its shims beside the binary.
+                  mkdir -p /tmp/bin
+                  export PATH=/tmp/bin:$PATH
+                  corepack enable --install-directory /tmp/bin pnpm
+                  pnpm install --frozen-lockfile
+                  pnpm generate
+                  # The released image generates env.js at start from the same
+                  # variables; Vite serves public/env.js, which is empty, so
+                  # without this the app has no OIDC settings and never
+                  # finishes loading. Same script, so the two cannot drift.
+                  sh docker/40-generate-env.sh
+                  cp /tmp/env.js public/env.js
+                  # The port the Service already targets, so the ingress and
+                  # every URL the browser was handed keep working.
+                  exec pnpm exec vite --host 0.0.0.0 --port 3000
+              env:
+                # Anything generated has to land outside the synced tree: the
+                # sync is bidirectional, so a store written next to the source
+                # is copied back onto the developer's machine.
+                - name: HOME
+                  value: /tmp
+                - name: PNPM_HOME
+                  value: /tmp/pnpm
+                - name: COREPACK_HOME
+                  value: /tmp/corepack
+                - name: npm_config_store_dir
+                  value: /tmp/pnpm-store
+              resources:
+                # The released container is nginx serving a build and is sized
+                # for it; installing dependencies and running Vite is a
+                # different job. Requests stay low so several services can run
+                # from source on one node; the limit covers the install peak.
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "2"
+                  memory: 3Gi
+              volumeMounts:
+                - name: data
+                  mountPath: /opt/app/data
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                readOnlyRootFilesystem: false
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+    EOF
+    )"
+    kubectl rollout status deployment "$deploy" -n ${APP_NAMESPACE} --timeout=600s
+
+dev:
+  sandboxes-app:
+    namespace: ${APP_NAMESPACE}
+    # Matched on name alone: the instance label carries the Helm release name,
+    # which is the umbrella release (agyn-platform) rather than sandboxes-app.
+    labelSelector:
+      app.kubernetes.io/name: sandboxes-app
+    containers:
+      sandboxes-app:
+        sync:
+          - path: ./:/opt/app/data
+            excludePaths:
+              - .git/
+              - .devspace/
+              - node_modules/
+              - dist/
+              # Generated in the container from the deployment's own variables.
+              # Syncing the repo's placeholder over it leaves the app with no
+              # OIDC settings and stuck on its loading screen.
+              - public/env.js
+        logs:
+          enabled: true
+          lastLines: 200
+
+pipelines:
+  dev:
+    flags:
+      - name: watch
+        short: w
+        description: "Keep DevSpace running and stream logs"
+    run: |-
+      patch_deployment
+      if [ "$(get_flag "watch")" == "true" ]; then
+        start_dev --disable-pod-replace sandboxes-app
+      else
+        start_dev --disable-pod-replace sandboxes-app
+        echo "Dev environment ready. Stopping dev session."
+        stop_dev sandboxes-app
+      fi
