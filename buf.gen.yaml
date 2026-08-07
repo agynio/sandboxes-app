@@ -1,0 +1,17 @@
+version: v2
+inputs:
+  - module: buf.build/agynio/api
+    paths:
+      - agynio/api/agents/v1
+      - agynio/api/gateway/v1
+      - agynio/api/groups/v1
+      - agynio/api/notifications/v1
+      - agynio/api/organizations/v1
+      - agynio/api/runners/v1
+      - agynio/api/terminal_proxy/v1
+      - agynio/api/users/v1
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    opt: target=ts
+    include_imports: true
