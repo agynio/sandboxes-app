@@ -18,6 +18,20 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   const nextId = useRef(2);
   const [tabs, setTabs] = useState<Tab[]>([{ id: 1 }]);
   const [activeId, setActiveId] = useState(1);
+  // What each shell announces about itself, keyed by tab.
+  const [labels, setLabels] = useState<Record<number, string>>({});
+
+  const setLabel = useCallback((id: number, label: string | null) => {
+    setLabels((current) => {
+      if (!label) {
+        if (!(id in current)) return current;
+        const { [id]: _dropped, ...rest } = current;
+        return rest;
+      }
+      if (current[id] === label) return current;
+      return { ...current, [id]: label };
+    });
+  }, []);
 
   const addTab = useCallback(() => {
     const id = nextId.current++;
@@ -30,6 +44,7 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
       if (current.length === 1) return current;
       const index = current.findIndex((tab) => tab.id === id);
       const remaining = current.filter((tab) => tab.id !== id);
+      setLabels(({ [id]: _closed, ...rest }) => rest);
       setActiveId((active) => {
         if (active !== id) return active;
         // Focus follows the neighbour on the left, or the new first tab.
@@ -49,6 +64,10 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
       >
         {tabs.map((tab, index) => {
           const isActive = tab.id === activeId;
+          // A shell that announces nothing -- a bare sh in a minimal image --
+          // keeps its position as its name.
+          const fallback = `Shell ${index + 1}`;
+          const label = labels[tab.id] ?? fallback;
           return (
             <div
               key={tab.id}
@@ -64,9 +83,11 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveId(tab.id)}
+                className="max-w-40 truncate"
+                title={label === fallback ? undefined : label}
                 data-testid={`terminal-tab-${index + 1}`}
               >
-                Shell {index + 1}
+                {label}
               </button>
               {tabs.length > 1 ? (
                 <button
@@ -102,7 +123,11 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
             role="tabpanel"
             className={cn('absolute inset-0 flex flex-col', tab.id === activeId ? 'z-10' : 'invisible')}
           >
-            <SandboxTerminal workloadId={workloadId} active={tab.id === activeId} />
+            <SandboxTerminal
+              workloadId={workloadId}
+              active={tab.id === activeId}
+              onLabelChange={(label) => setLabel(tab.id, label)}
+            />
           </div>
         ))}
       </div>

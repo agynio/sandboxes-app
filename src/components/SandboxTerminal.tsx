@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/components/theme-provider';
 import { TerminalSession, type TerminalExit, type TerminalSessionState } from '@/lib/terminalSession';
+import { deriveTerminalLabel, parseOsc7Cwd } from '@/lib/terminalTitle';
 import '@xterm/xterm/css/xterm.css';
 
 /** The proxy resolves this alias to the workload's MAIN-role container. */
@@ -14,9 +15,16 @@ type SandboxTerminalProps = {
   containerName?: string;
   /** A background tab stays connected but has no box to measure. */
   active?: boolean;
+  /** Reports the label the shell announces, or null when it announces none. */
+  onLabelChange?: (label: string | null) => void;
 };
 
-export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER, active = true }: SandboxTerminalProps) {
+export function SandboxTerminal({
+  workloadId,
+  containerName = MAIN_CONTAINER,
+  active = true,
+  onLabelChange,
+}: SandboxTerminalProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const [state, setState] = useState<TerminalSessionState>('connecting');
@@ -26,6 +34,10 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER, ac
   // shell, so the attempt counter re-runs the whole effect.
   const [attempt, setAttempt] = useState(0);
   const { resolvedTheme } = useTheme();
+  // Held in a ref so a new inline callback from the parent cannot restart the
+  // session.
+  const onLabelChangeRef = useRef(onLabelChange);
+  onLabelChangeRef.current = onLabelChange;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -68,6 +80,22 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER, ac
     const dataSub = term.onData((data) => session.send(data));
     const resizeSub = term.onResize(({ cols, rows }) => session.resize(cols, rows));
 
+    // What a terminal emulator reads to name a tab: an explicit title, or the
+    // working directory the shell reports on each prompt.
+    let announcedTitle: string | null = null;
+    let announcedCwd: string | null = null;
+    const reportLabel = () => onLabelChangeRef.current?.(deriveTerminalLabel(announcedTitle, announcedCwd));
+
+    const titleSub = term.onTitleChange((title) => {
+      announcedTitle = title;
+      reportLabel();
+    });
+    const cwdSub = term.parser.registerOscHandler(7, (data) => {
+      announcedCwd = parseOsc7Cwd(data);
+      reportLabel();
+      return true;
+    });
+
     const observer = new ResizeObserver(() => {
       try {
         fitAddon.fit();
@@ -83,6 +111,8 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER, ac
       observer.disconnect();
       dataSub.dispose();
       resizeSub.dispose();
+      titleSub.dispose();
+      cwdSub.dispose();
       session.close();
       term.dispose();
       fitRef.current = null;
