@@ -54,3 +54,19 @@ export function moveTab(tabs: TerminalTab[], id: number, toIndex: number): Termi
   next.splice(to, 0, moved);
   return next;
 }
+
+/**
+ * The index a pointer at `x` is over, given each tab's horizontal midpoint in
+ * display order. Midpoints rather than edges: a tab takes the position once
+ * the pointer is past half of it, which is what makes the swap feel like it
+ * happens when it looks like it should.
+ */
+export function indexForPointer(centers: number[], x: number): number {
+  if (centers.length === 0) return 0;
+  let index = 0;
+  for (const center of centers) {
+    if (x <= center) break;
+    index++;
+  }
+  return Math.min(index, centers.length - 1);
+}

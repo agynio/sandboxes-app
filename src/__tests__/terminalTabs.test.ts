@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { closeTab, fallbackLabel, moveTab, openTab, type TerminalTab } from '@/lib/terminalTabs';
+import {
+  closeTab,
+  fallbackLabel,
+  indexForPointer,
+  moveTab,
+  openTab,
+  type TerminalTab,
+} from '@/lib/terminalTabs';
 
 const three: TerminalTab[] = [
   { id: 1, ordinal: 1 },
@@ -66,5 +73,30 @@ describe('moveTab', () => {
   it('leaves reordering independent of which tab is active', () => {
     const reordered = moveTab(three, 3, 0);
     expect(closeTab(reordered, 3, 3).activeId).toBe(1);
+  });
+});
+
+describe('indexForPointer', () => {
+  // Three 100px tabs starting at x=0, so midpoints at 50, 150, 250.
+  const centers = [50, 150, 250];
+
+  it('takes a position once the pointer passes half of that tab', () => {
+    expect(indexForPointer(centers, 40)).toBe(0);
+    expect(indexForPointer(centers, 60)).toBe(1);
+    expect(indexForPointer(centers, 160)).toBe(2);
+  });
+
+  it('treats the midpoint itself as not yet past', () => {
+    expect(indexForPointer(centers, 50)).toBe(0);
+    expect(indexForPointer(centers, 150)).toBe(1);
+  });
+
+  it('clamps beyond either end rather than running off the strip', () => {
+    expect(indexForPointer(centers, -500)).toBe(0);
+    expect(indexForPointer(centers, 5000)).toBe(2);
+  });
+
+  it('answers for an empty strip without throwing', () => {
+    expect(indexForPointer([], 42)).toBe(0);
   });
 });
