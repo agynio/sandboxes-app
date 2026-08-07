@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { NavLink, useNavigate, useParams } from 'react-router-dom';
+import { MoreVertical } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,6 +9,12 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useSetPageTitle } from '@/context/PageTitleContext';
 import { useUserContext } from '@/context/UserContext';
 import { SandboxStatus } from '@/gen/agynio/api/agents/v1/agents_pb';
@@ -17,6 +24,18 @@ import { formatRemaining, parseDurationMs, remainingMs, toDate, useNow } from '@
 import { EMPTY_PLACEHOLDER, truncate } from '@/lib/format';
 import { sandboxKeys } from '@/lib/queryKeys';
 import { canStopSandbox, formatSandboxStatus, sandboxStatusVariant } from '@/lib/sandbox';
+
+/** A labelled value in the detail strip. */
+function Fact({ label, value, testId }: { label: string; value?: string; testId?: string }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="text-sm text-foreground" data-testid={testId}>
+        {value || EMPTY_PLACEHOLDER}
+      </span>
+    </div>
+  );
+}
 
 export function SandboxDetailPage() {
   const { orgId, sandboxId: sandboxIdParam } = useParams();
@@ -103,24 +122,21 @@ export function SandboxDetailPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Button variant="link" asChild className="px-0">
-            <NavLink to={`/organizations/${organizationId}/sandboxes`}>← Back</NavLink>
-          </Button>
-          <Badge variant={sandboxStatusVariant(sandbox.status)} data-testid="sandbox-status">
-            {formatSandboxStatus(sandbox.status)}
-          </Badge>
-          <span className="text-sm text-muted-foreground" data-testid="sandbox-environment">
-            {sandbox.environmentName || sandbox.environmentId || EMPTY_PLACEHOLDER}
-          </span>
-          <span className="text-sm text-muted-foreground">Idle timeout {sandbox.idleTimeout || EMPTY_PLACEHOLDER}</span>
-          <span className="text-sm text-muted-foreground" data-testid="sandbox-expires">
-            Expires in {expiresIn === null ? EMPTY_PLACEHOLDER : formatRemaining(expiresIn)}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* One quiet strip of facts, each labelled — an unlabelled value in a row
+          of them reads as noise, which is what "test" was doing here. */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border px-6 py-3">
+        <Badge variant={sandboxStatusVariant(sandbox.status)} data-testid="sandbox-status">
+          {formatSandboxStatus(sandbox.status)}
+        </Badge>
+        <Fact label="Environment" value={sandbox.environmentName || sandbox.environmentId} testId="sandbox-environment" />
+        <Fact label="Idle timeout" value={sandbox.idleTimeout} />
+        <Fact
+          label="Expires in"
+          value={expiresIn === null ? '' : formatRemaining(expiresIn)}
+          testId="sandbox-expires"
+        />
+        <div className="ml-auto flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -131,14 +147,25 @@ export function SandboxDetailPage() {
             Stop
           </Button>
           {isOwner ? (
-            <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)} data-testid="sandbox-delete">
-              Delete
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Manage sandbox">
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              {/* Destructive actions sit behind a menu rather than under the
+                  cursor, as they do on the cards. */}
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)} data-testid="sandbox-delete">
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col overflow-hidden rounded-lg border border-border">
+      <div className="flex min-h-0 flex-1 flex-col">
         {canAttach ? (
           <SandboxTerminal workloadId={workloadId} />
         ) : (

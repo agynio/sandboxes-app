@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import { Button } from '@/components/ui/button';
+import { useTheme } from '@/components/theme-provider';
 import { TerminalSession, type TerminalExit, type TerminalSessionState } from '@/lib/terminalSession';
 import '@xterm/xterm/css/xterm.css';
 
@@ -21,6 +22,7 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: 
   // The protocol has no resume: reconnecting means a fresh ticket, PTY and
   // shell, so the attempt counter re-runs the whole effect.
   const [attempt, setAttempt] = useState(0);
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     const host = hostRef.current;
@@ -30,12 +32,22 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: 
     setError(null);
     setExit(null);
 
+    // xterm paints on a canvas and cannot read CSS variables itself, so the
+    // theme is resolved here and the effect re-runs when it changes.
+    const styles = getComputedStyle(document.documentElement);
+    const themeVar = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
       fontSize: 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
       scrollback: 5000,
+      theme: {
+        background: themeVar('--terminal-background', '#0F172A'),
+        foreground: themeVar('--terminal-foreground', '#E2E8F0'),
+        cursor: themeVar('--terminal-foreground', '#E2E8F0'),
+      },
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
@@ -70,7 +82,7 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: 
       session.close();
       term.dispose();
     };
-  }, [workloadId, containerName, attempt]);
+  }, [workloadId, containerName, attempt, resolvedTheme]);
 
   const handleReconnect = useCallback(() => {
     setAttempt((value) => value + 1);
@@ -81,26 +93,27 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: 
   const isEnded = state === 'closed' || Boolean(error);
 
   return (
-    <div className="space-y-3" data-testid="sandbox-terminal">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm text-muted-foreground" data-testid="sandbox-terminal-status">
-          {statusLabel}
-          {exit ? ` (exit ${exit.code}: ${exit.reason})` : ''}
-        </div>
-        {isEnded ? (
+    <div className="relative flex min-h-0 flex-1 flex-col" data-testid="sandbox-terminal">
+      {/* A healthy connection says nothing. Only a broken one is worth a row,
+          and it brings the way to recover with it. */}
+      {isEnded ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2"
+          data-testid="sandbox-terminal-status"
+        >
+          <div className="text-sm text-muted-foreground">
+            {error ?? statusLabel}
+            {exit ? ` (exit ${exit.code}: ${exit.reason})` : ''}
+          </div>
           <Button variant="outline" size="sm" onClick={handleReconnect} data-testid="sandbox-terminal-reconnect">
             Reconnect
           </Button>
-        ) : null}
-      </div>
-      {error ? (
-        <div className="text-sm text-destructive" data-testid="sandbox-terminal-error">
-          {error}
         </div>
       ) : null}
       <div
         ref={hostRef}
-        className="h-96 w-full overflow-hidden rounded-md bg-black p-2"
+        className="min-h-0 w-full flex-1 overflow-hidden p-3"
+        style={{ backgroundColor: 'var(--terminal-background)' }}
         data-testid="sandbox-terminal-host"
       />
     </div>

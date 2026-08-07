@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronsUpDownIcon, LogOutIcon } from 'lucide-react';
-import { Outlet, useParams } from 'react-router-dom';
+import { NavLink, Outlet, useParams } from 'react-router-dom';
 import { OrganizationMenuItems } from '@/components/OrganizationSwitcher';
 import { ProductSwitcher } from '@/components/ProductSwitcher';
 import { ThemeMenuItems } from '@/components/ThemeMenuItems';
@@ -65,17 +65,36 @@ function UserMenu() {
   );
 }
 
+function Chevron() {
+  return <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />;
+}
+
 export function AppLayout() {
   const title = usePageTitle();
+  const { orgId } = useParams();
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <header className="shrink-0 border-b border-border bg-background">
         <div className="flex h-14 items-center gap-2 px-4">
           <ProductSwitcher currentProductId="sandboxes" />
+          {/* The way back out of a page lives here rather than in the page, so
+              it sits in the same place on every one of them. */}
+          {title && orgId ? (
+            <>
+              <Chevron />
+              <NavLink
+                to={`/organizations/${orgId}/sandboxes`}
+                className="rounded px-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                data-testid="breadcrumb-sandboxes"
+              >
+                Sandboxes
+              </NavLink>
+            </>
+          ) : null}
           {title ? (
             <>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <Chevron />
               <span className="max-w-64 truncate text-sm font-medium text-foreground" data-testid="breadcrumb-page">
                 {title}
               </span>
@@ -86,7 +105,9 @@ export function AppLayout() {
           </div>
         </div>
       </header>
-      <main className="flex flex-1 flex-col">
+      {/* min-h-0 so a page that wants the viewport — the terminal — can have it
+          instead of growing the document. */}
+      <main className="flex min-h-0 flex-1 flex-col overflow-auto">
         <Outlet />
       </main>
       <Toaster />

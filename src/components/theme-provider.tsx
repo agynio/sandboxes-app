@@ -12,7 +12,7 @@ type ThemeProviderContextValue = {
 
 const ThemeProviderContext = createContext<ThemeProviderContextValue | undefined>(undefined);
 
-const STORAGE_KEY = 'console-theme';
+const STORAGE_KEY = 'sandboxes-theme';
 const VALID_THEMES = new Set<Theme>(['light', 'dark', 'system']);
 
 function getSystemTheme(): 'light' | 'dark' {

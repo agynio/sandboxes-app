@@ -82,6 +82,10 @@
   --sidebar-accent-foreground: #0F172A;
   --sidebar-border: #E2E8F0;
   --sidebar-ring: #3B82F6;
+  /* A shell stays a dark surface in both themes: the programs inside pick
+     their ANSI colours for one, and a light background washes them out. */
+  --terminal-background: #0F172A;
+  --terminal-foreground: #E2E8F0;
 }
 
 .dark {
@@ -117,6 +121,8 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #334155;
   --sidebar-ring: #60A5FA;
+  --terminal-background: #0F172A;
+  --terminal-foreground: #E2E8F0;
 }
 
 @layer base {
