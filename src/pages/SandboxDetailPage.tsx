@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { agentsClient } from '@/api/client';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { SandboxTerminal } from '@/components/SandboxTerminal';
+import { SandboxTerminalTabs } from '@/components/SandboxTerminalTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -167,7 +167,7 @@ export function SandboxDetailPage() {
 
       <div className="flex min-h-0 flex-1 flex-col">
         {canAttach ? (
-          <SandboxTerminal workloadId={workloadId} />
+          <SandboxTerminalTabs workloadId={workloadId} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
             <div className="text-sm text-muted-foreground" data-testid="terminal-unavailable">

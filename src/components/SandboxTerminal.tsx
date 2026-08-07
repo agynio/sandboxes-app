@@ -12,10 +12,13 @@ const MAIN_CONTAINER = 'main';
 type SandboxTerminalProps = {
   workloadId: string;
   containerName?: string;
+  /** A background tab stays connected but has no box to measure. */
+  active?: boolean;
 };
 
-export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: SandboxTerminalProps) {
+export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER, active = true }: SandboxTerminalProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
   const [state, setState] = useState<TerminalSessionState>('connecting');
   const [error, setError] = useState<string | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -50,6 +53,7 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: 
       },
     });
     const fitAddon = new FitAddon();
+    fitRef.current = fitAddon;
     term.loadAddon(fitAddon);
     term.open(host);
     fitAddon.fit();
@@ -81,8 +85,24 @@ export function SandboxTerminal({ workloadId, containerName = MAIN_CONTAINER }: 
       resizeSub.dispose();
       session.close();
       term.dispose();
+      fitRef.current = null;
     };
+    // `active` is deliberately absent: switching tabs must not tear the
+    // session down, only re-measure it below.
   }, [workloadId, containerName, attempt, resolvedTheme]);
+
+  // A hidden host measures zero, so the fit taken while backgrounded is wrong.
+  useEffect(() => {
+    if (!active) return;
+    const frame = requestAnimationFrame(() => {
+      try {
+        fitRef.current?.fit();
+      } catch {
+        // Still detached; the ResizeObserver will catch up.
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
 
   const handleReconnect = useCallback(() => {
     setAttempt((value) => value + 1);
