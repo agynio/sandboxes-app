@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
 import {
   closeTab as closeTabState,
   fallbackLabel,
-  indexForPointer,
   moveTab,
   openTab,
   type TerminalTab,
@@ -25,11 +24,6 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, ordinal: 1 }]);
   const [activeId, setActiveId] = useState(1);
   const [draggingId, setDraggingId] = useState<number | null>(null);
-  const stripRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ id: number; startX: number; moved: boolean } | null>(null);
-  // A drag ends with a pointerup over the tab, which the browser then reports
-  // as a click; without this, dropping a tab would also select it.
-  const suppressClickRef = useRef(false);
   // What each shell announces about itself, keyed by tab.
   const [labels, setLabels] = useState<Record<number, string>>({});
 
@@ -67,53 +61,6 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   }, []);
 
   /**
-   * Dragging is done with pointer events rather than HTML5 drag and drop.
-   * Native drag paints a translucent snapshot of the element under the cursor
-   * and animates it back to where it started whenever a drop is not accepted —
-   * which is every drop here, since reordering live means the tab under the
-   * cursor is the dragged one. Pointer events have neither behaviour, and work
-   * the same for touch.
-   */
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>, id: number) => {
-    if (event.button !== 0) return;
-    // The close button is not a drag handle.
-    if ((event.target as HTMLElement).closest('[data-tab-close]')) return;
-    dragRef.current = { id, startX: event.clientX, moved: false };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }, []);
-
-  const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const drag = dragRef.current;
-      if (!drag) return;
-      // A few pixels of slop, so a click with an unsteady hand stays a click.
-      if (!drag.moved && Math.abs(event.clientX - drag.startX) < 4) return;
-      if (!drag.moved) {
-        drag.moved = true;
-        setDraggingId(drag.id);
-      }
-      const strip = stripRef.current;
-      if (!strip) return;
-      const centers = Array.from(strip.querySelectorAll<HTMLElement>('[data-tab-id]')).map((element) => {
-        const rect = element.getBoundingClientRect();
-        return rect.left + rect.width / 2;
-      });
-      reorder(drag.id, indexForPointer(centers, event.clientX));
-    },
-    [reorder],
-  );
-
-  const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    setDraggingId(null);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (drag?.moved) suppressClickRef.current = true;
-  }, []);
-
-  /**
    * Panels render in creation order, never in tab order. Reordering the strip
    * would otherwise move these nodes in the DOM, and moving a live terminal —
    * its canvas, viewport and attached session — is a risk that buys nothing:
@@ -124,11 +71,21 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
-        ref={stripRef}
         className="flex select-none items-center gap-1 border-b border-border bg-muted/40 px-2"
         role="tablist"
         aria-label="Terminal sessions"
         data-testid="terminal-tabs"
+        onDragOver={(event) => {
+          if (draggingId === null) return;
+          // The gaps between tabs and the trailing new-shell button are strip,
+          // not tab. A release over them still has to be accepted.
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDraggingId(null);
+        }}
       >
         {tabs.map((tab, index) => {
           const isActive = tab.id === activeId;
@@ -139,32 +96,45 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
           return (
             <div
               key={tab.id}
-              data-tab-id={tab.id}
-              style={{ touchAction: 'none' }}
-              onPointerDown={(event) => handlePointerDown(event, tab.id)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              draggable
+              onDragStart={(event) => {
+                setDraggingId(tab.id);
+                event.dataTransfer.effectAllowed = 'move';
+                // Firefox starts no drag at all without payload on the transfer.
+                event.dataTransfer.setData('text/plain', String(tab.id));
+              }}
+              onDragOver={(event) => {
+                if (draggingId === null) return;
+                // Accept the drop before deciding whether anything moves.
+                // Skipping this is what makes the browser animate the drag
+                // image back to where it started -- and since reordering
+                // happens live, the tab under the cursor is usually the
+                // dragged one, so that was every release.
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                if (draggingId === tab.id) return;
+                // Reorder live under the cursor rather than drawing an
+                // insertion marker: the result is its own preview.
+                reorder(draggingId, index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDraggingId(null);
+              }}
+              onDragEnd={() => setDraggingId(null)}
               className={cn(
                 'group flex cursor-grab items-center gap-1 rounded-t-md border-b-2 px-3 py-1.5 text-sm transition-colors active:cursor-grabbing',
                 isActive
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground',
-                // The tab itself moves, so it only needs to read as held.
-                draggingId === tab.id && 'bg-muted',
+                draggingId === tab.id && 'opacity-50',
               )}
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => {
-                  if (suppressClickRef.current) {
-                    suppressClickRef.current = false;
-                    return;
-                  }
-                  setActiveId(tab.id);
-                }}
+                onClick={() => setActiveId(tab.id)}
                 // A native drag reaches no keyboard, and a strip that can only
                 // be reordered with a mouse cannot be reordered at all by
                 // someone not using one.
@@ -187,7 +157,6 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
               {tabs.length > 1 ? (
                 <button
                   type="button"
-                  data-tab-close
                   aria-label={`Close ${label}`}
                   className="rounded opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
                   onClick={() => closeTab(tab.id)}
