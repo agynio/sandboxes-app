@@ -113,6 +113,11 @@ export function SandboxTerminal({
     const observer = new ResizeObserver(safeFit);
     observer.observe(host);
 
+    // Measure before opening: the size handed over here is what the PTY is
+    // created with, and xterm still reports its 80x24 default until something
+    // has fitted it. The frame-later fit below refines it; this stops the
+    // session ever starting from a size nothing on screen matches.
+    safeFit();
     void session.open({ workloadId, containerName, cols: term.cols, rows: term.rows });
 
     return () => {

@@ -99,6 +99,14 @@ export class TerminalSession {
   async open(target: TerminalSessionTarget): Promise<void> {
     this.handlers.onStateChange?.('connecting');
 
+    // Recorded before the ticket round trip, not after: a resize arriving
+    // while it is in flight is the newer measurement, and overwriting it here
+    // would hand the PTY the size the terminal had before it was laid out.
+    // The PTY would then wrap at a column the renderer does not, and the
+    // shell's line editor would redraw over its own output.
+    this.lastCols = clampDimension(target.cols);
+    this.lastRows = clampDimension(target.rows);
+
     let ticket: string;
     let websocketUrl: string;
     try {
@@ -138,9 +146,6 @@ export class TerminalSession {
     const socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
-
-    this.lastCols = clampDimension(target.cols);
-    this.lastRows = clampDimension(target.rows);
 
     socket.onopen = () => {
       // The proxy blocks on this handshake before resolving the workload; it
