@@ -10,6 +10,21 @@ import '@xterm/xterm/css/xterm.css';
 /** The proxy resolves this alias to the workload's MAIN-role container. */
 const MAIN_CONTAINER = 'main';
 
+/**
+ * xterm paints on a canvas and cannot read CSS variables itself, so the theme
+ * is resolved from them here.
+ */
+function readTerminalTheme() {
+  const styles = getComputedStyle(document.documentElement);
+  const value = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+  const foreground = value('--terminal-foreground', '#E2E8F0');
+  return {
+    background: value('--terminal-background', '#0F172A'),
+    foreground,
+    cursor: foreground,
+  };
+}
+
 type SandboxTerminalProps = {
   workloadId: string;
   containerName?: string;
@@ -27,6 +42,7 @@ export function SandboxTerminal({
 }: SandboxTerminalProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const termRef = useRef<Terminal | null>(null);
   const [state, setState] = useState<TerminalSessionState>('connecting');
   const [error, setError] = useState<string | null>(null);
   const [exit, setExit] = useState<TerminalExit | null>(null);
@@ -47,23 +63,15 @@ export function SandboxTerminal({
     setError(null);
     setExit(null);
 
-    // xterm paints on a canvas and cannot read CSS variables itself, so the
-    // theme is resolved here and the effect re-runs when it changes.
-    const styles = getComputedStyle(document.documentElement);
-    const themeVar = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
-
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
       fontSize: 13,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
       scrollback: 5000,
-      theme: {
-        background: themeVar('--terminal-background', '#0F172A'),
-        foreground: themeVar('--terminal-foreground', '#E2E8F0'),
-        cursor: themeVar('--terminal-foreground', '#E2E8F0'),
-      },
+      theme: readTerminalTheme(),
     });
+    termRef.current = term;
     const fitAddon = new FitAddon();
     fitRef.current = fitAddon;
     term.loadAddon(fitAddon);
@@ -130,10 +138,24 @@ export function SandboxTerminal({
       session.close();
       term.dispose();
       fitRef.current = null;
+      termRef.current = null;
     };
-    // `active` is deliberately absent: switching tabs must not tear the
-    // session down, only re-measure it below.
-  }, [workloadId, containerName, attempt, resolvedTheme]);
+    // `active` and `resolvedTheme` are deliberately absent: neither switching
+    // tabs nor switching theme may tear the session down. Both are handled by
+    // the effects below, which touch the existing terminal instead.
+  }, [workloadId, containerName, attempt]);
+
+  // Recolour in place. Rebuilding the terminal for this would kill the shell
+  // and its scrollback to change two colours.
+  useEffect(() => {
+    // ThemeProvider adds the class in its own effect, and a parent's effect
+    // runs after its children's -- so reading the variables now would see the
+    // theme that is going away. A frame later the class is on.
+    const frame = requestAnimationFrame(() => {
+      if (termRef.current) termRef.current.options.theme = readTerminalTheme();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [resolvedTheme]);
 
   // A hidden host measures zero, so the fit taken while backgrounded is wrong.
   useEffect(() => {
