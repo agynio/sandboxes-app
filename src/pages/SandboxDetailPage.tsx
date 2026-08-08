@@ -18,10 +18,9 @@ import {
 import { useSetPageTitle } from '@/context/PageTitleContext';
 import { useUserContext } from '@/context/UserContext';
 import { SandboxStatus } from '@/gen/agynio/api/agents/v1/agents_pb';
-import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useSandboxNotifications } from '@/hooks/useSandboxNotifications';
 import { formatRemaining, parseDurationMs, remainingMs, toDate, useNow } from '@/lib/clocks';
-import { EMPTY_PLACEHOLDER, truncate } from '@/lib/format';
+import { EMPTY_PLACEHOLDER } from '@/lib/format';
 import { sandboxKeys } from '@/lib/queryKeys';
 import { canStopSandbox, formatSandboxStatus, sandboxStatusVariant } from '@/lib/sandbox';
 
@@ -63,7 +62,6 @@ export function SandboxDetailPage() {
   const sandbox = sandboxQuery.data?.sandbox ?? null;
   const isOwner = Boolean(identityId) && sandbox?.ownerId === identityId;
 
-  useDocumentTitle(sandbox?.name ? `Sandbox ${truncate(sandbox.name, 18)}` : 'Sandbox');
   useEffect(() => {
     setPageTitle(sandbox?.name ?? '');
     return () => setPageTitle('');

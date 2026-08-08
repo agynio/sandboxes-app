@@ -11,7 +11,6 @@ import { useUserContext } from '@/context/UserContext';
 import { useSetPageTitle } from '@/context/PageTitleContext';
 import type { Sandbox } from '@/gen/agynio/api/agents/v1/agents_pb';
 import { SandboxStatus } from '@/gen/agynio/api/agents/v1/agents_pb';
-import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useSandboxNotifications } from '@/hooks/useSandboxNotifications';
 import { MAX_PAGE_SIZE } from '@/lib/pagination';
 import { sandboxKeys } from '@/lib/queryKeys';
@@ -27,7 +26,7 @@ export function SandboxesPage() {
   const [stopTarget, setStopTarget] = useState<Sandbox | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Sandbox | null>(null);
 
-  useDocumentTitle('Sandboxes');
+  // The list is the app's root; the breadcrumb needs no segment for it.
   useEffect(() => setPageTitle(''), [setPageTitle]);
   useEffect(() => {
     if (organizationId) rememberOrganization(organizationId);

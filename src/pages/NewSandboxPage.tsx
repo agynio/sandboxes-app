@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSetPageTitle } from '@/context/PageTitleContext';
-import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { EMPTY_PLACEHOLDER } from '@/lib/format';
 import { MAX_PAGE_SIZE } from '@/lib/pagination';
 import { environmentKeys, sandboxKeys } from '@/lib/queryKeys';
@@ -25,7 +24,6 @@ export function NewSandboxPage() {
   const [name, setName] = useState('');
   const [idleTimeout, setIdleTimeout] = useState('');
 
-  useDocumentTitle('New sandbox');
   useEffect(() => {
     setPageTitle('New sandbox');
     return () => setPageTitle('');
