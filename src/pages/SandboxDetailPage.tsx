@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { agentsClient } from '@/api/client';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SandboxPorts } from '@/components/SandboxPorts';
 import { SandboxTerminalTabs } from '@/components/SandboxTerminalTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -162,6 +163,11 @@ export function SandboxDetailPage() {
           ) : null}
         </div>
       </div>
+
+      {/* Ports sit above the terminal and only while there is a workload to
+          serve them: exposures belong to the workload, so a stopped sandbox has
+          none and nothing to expose one on. */}
+      {canAttach ? <SandboxPorts workloadId={workloadId} /> : null}
 
       <div className="flex min-h-0 flex-1 flex-col">
         {canAttach ? (
