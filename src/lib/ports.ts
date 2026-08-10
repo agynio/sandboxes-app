@@ -54,6 +54,38 @@ export function exposureAddress(exposure: Exposure): string {
   return hostname ? `http://${hostname}:${exposure.port}` : '';
 }
 
+/**
+ * The host every port on this sandbox shares.
+ *
+ * An address is derived from the sandbox, not the exposure, so every row has
+ * the same host — showing it once is what lets a row shrink to its port.
+ */
+export function sharedHost(exposures: readonly Exposure[]): string {
+  for (const exposure of exposures) {
+    const hostname = exposure.hostname?.trim();
+    if (hostname) return hostname;
+    // A record from before the hostname was stored still carries it in the url.
+    const fromUrl = exposure.url?.trim().replace(/^https?:\/\//, '').split(':')[0];
+    if (fromUrl) return fromUrl;
+  }
+  return '';
+}
+
+/**
+ * The address with its middle removed, for a row that sits under the full host.
+ *
+ * The row does not need to repeat what the header already says — it needs to
+ * show what copying will give you, which the tail and the port carry.
+ */
+export function elideAddress(address: string): string {
+  const match = /^(https?:\/\/)([^/]+?)(:\d+)?$/.exec(address.trim());
+  if (!match) return address;
+  const [, scheme, host, port = ''] = match;
+  const labels = host.split('.');
+  if (labels.length <= 2) return address;
+  return `${scheme}…${labels.slice(-2).join('.')}${port}`;
+}
+
 /** Whether a port already appears in the list, so the form can say so. */
 export function isPortExposed(exposures: readonly Exposure[], port: number): boolean {
   return exposures.some((exposure) => exposure.port === port);

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Exposure } from '@/gen/agynio/api/expose/v1/expose_pb';
-import { exposureAddress, isPortExposed, parsePort, sortExposures } from '@/lib/ports';
+import {
+  elideAddress,
+  exposureAddress,
+  isPortExposed,
+  parsePort,
+  sharedHost,
+  sortExposures,
+} from '@/lib/ports';
 
 function exposure(port: number, fields: Partial<Exposure> = {}): Exposure {
   return { port, url: '', hostname: '', ...fields } as Exposure;
@@ -77,5 +84,38 @@ describe('isPortExposed', () => {
     const exposures = [exposure(3000), exposure(8080)];
     expect(isPortExposed(exposures, 3000)).toBe(true);
     expect(isPortExposed(exposures, 5432)).toBe(false);
+  });
+});
+
+describe('sharedHost', () => {
+  it('returns the host every port shares', () => {
+    expect(sharedHost([exposure(3000, { hostname: 'super-sandbox.acme.agyn' })])).toBe(
+      'super-sandbox.acme.agyn',
+    );
+  });
+
+  it('recovers it from the url when the record predates the field', () => {
+    expect(sharedHost([exposure(3000, { url: 'http://super-sandbox.acme.agyn:3000' })])).toBe(
+      'super-sandbox.acme.agyn',
+    );
+  });
+
+  it('returns empty for no exposures', () => {
+    expect(sharedHost([])).toBe('');
+  });
+});
+
+describe('elideAddress', () => {
+  it('drops the middle, keeping what copying gives you', () => {
+    expect(elideAddress('http://brave-panda-d0dd759c.agyn.agyn:3000')).toBe('http://…agyn.agyn:3000');
+  });
+
+  it('leaves a host too short to elide alone', () => {
+    expect(elideAddress('http://acme.agyn:3000')).toBe('http://acme.agyn:3000');
+  });
+
+  it('passes through anything it does not recognise', () => {
+    expect(elideAddress('')).toBe('');
+    expect(elideAddress('not-a-url')).toBe('not-a-url');
   });
 });

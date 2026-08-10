@@ -135,6 +135,11 @@ export function SandboxDetailPage() {
           value={expiresIn === null ? '' : formatRemaining(expiresIn)}
           testId="sandbox-expires"
         />
+        {/* Ports sit among the facts rather than in a strip of their own:
+            every port here shares one host, so the set collapses to a few port
+            numbers and the terminal keeps the space a second strip would take.
+            Only while there is a workload -- exposures belong to it. */}
+        {canAttach ? <SandboxPorts workloadId={workloadId} /> : null}
         <div className="ml-auto flex items-center gap-2">
           <Button
             variant="outline"
@@ -163,11 +168,6 @@ export function SandboxDetailPage() {
           ) : null}
         </div>
       </div>
-
-      {/* Ports sit above the terminal and only while there is a workload to
-          serve them: exposures belong to the workload, so a stopped sandbox has
-          none and nothing to expose one on. */}
-      {canAttach ? <SandboxPorts workloadId={workloadId} /> : null}
 
       <div className="flex min-h-0 flex-1 flex-col">
         {canAttach ? (

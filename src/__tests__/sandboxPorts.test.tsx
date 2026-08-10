@@ -15,9 +15,6 @@ vi.mock('@/api/client', () => ({
   },
 }));
 
-const toastError = vi.fn();
-vi.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => toastError(...args) } }));
-
 const { SandboxPorts } = await import('@/components/SandboxPorts');
 
 function renderPorts(workloadId = 'workload-1') {
@@ -27,6 +24,12 @@ function renderPorts(workloadId = 'workload-1') {
       <SandboxPorts workloadId={workloadId} />
     </QueryClientProvider>,
   );
+}
+
+/** The list lives behind the chip now, so every case starts by opening it. */
+async function openPopover(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByTestId('sandbox-ports-trigger'));
+  return screen.findByTestId('sandbox-ports-popover');
 }
 
 function exposure(port: number, url: string) {
@@ -44,50 +47,86 @@ beforeEach(() => {
   removeExposure.mockResolvedValue({});
 });
 
-describe('SandboxPorts', () => {
-  it('says nothing is exposed rather than showing an empty row', async () => {
+describe('SandboxPorts chip', () => {
+  // Present even with nothing exposed, or nobody discovers the feature.
+  it('reads None when the sandbox is serving nothing', async () => {
     renderPorts();
-    expect(await screen.findByTestId('sandbox-ports-empty')).toBeTruthy();
+    expect((await screen.findByTestId('sandbox-ports-trigger')).textContent).toContain('None');
   });
 
-  it('lists exposed ports in port order with their addresses', async () => {
+  it('lists a pill per port, in port order', async () => {
     listExposures.mockResolvedValue({
-      exposures: [
-        exposure(8080, 'http://super-sandbox.acme.agyn:8080'),
-        exposure(3000, 'http://super-sandbox.acme.agyn:3000'),
-      ],
+      exposures: [exposure(8080, 'http://a.acme.agyn:8080'), exposure(3000, 'http://a.acme.agyn:3000')],
     });
     renderPorts();
 
-    await screen.findByTestId('sandbox-port-3000');
+    await screen.findByTestId('sandbox-port-pill-3000');
+    const pills = screen.getAllByTestId(/sandbox-port-pill-/).map((pill) => pill.textContent);
+    expect(pills).toEqual([':3000', ':8080']);
+  });
+
+  it('stops listing past three and counts the rest', async () => {
+    listExposures.mockResolvedValue({
+      exposures: [3000, 4000, 5000, 6000, 7000].map((port) => exposure(port, `http://a.acme.agyn:${port}`)),
+    });
+    renderPorts();
+
+    await screen.findByTestId('sandbox-port-pill-3000');
+    expect(screen.getAllByTestId(/sandbox-port-pill-/)).toHaveLength(3);
+    expect(screen.getByTestId('sandbox-ports-trigger').textContent).toContain('+2');
+  });
+});
+
+describe('SandboxPorts popover', () => {
+  it('links each port at its full address', async () => {
+    const user = userEvent.setup();
+    listExposures.mockResolvedValue({
+      exposures: [exposure(8080, 'http://a.acme.agyn:8080'), exposure(3000, 'http://a.acme.agyn:3000')],
+    });
+    renderPorts();
+    await openPopover(user);
+
     const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
-    expect(links).toEqual([
-      'http://super-sandbox.acme.agyn:3000',
-      'http://super-sandbox.acme.agyn:8080',
-    ]);
+    expect(links).toEqual(['http://a.acme.agyn:3000', 'http://a.acme.agyn:8080']);
   });
 
   it('exposes the port that was typed, against this workload', async () => {
     const user = userEvent.setup();
     renderPorts('workload-42');
-    await screen.findByTestId('sandbox-ports-empty');
+    await openPopover(user);
 
-    await user.type(screen.getByTestId('sandbox-port-input'), '3000');
-    await user.click(screen.getByTestId('sandbox-port-expose'));
+    await user.click(screen.getByTestId('sandbox-port-add'));
+    await user.type(screen.getByTestId('sandbox-port-input'), '3000{Enter}');
 
     await waitFor(() => expect(addExposure).toHaveBeenCalledWith({ workloadId: 'workload-42', port: 3000 }));
   });
 
-  // Coercing would expose a port nobody asked for, so the request is not made.
+  // Coercing would expose a port nobody asked for, so nothing is sent.
   it('refuses a port that is not a number and calls nothing', async () => {
     const user = userEvent.setup();
     renderPorts();
-    await screen.findByTestId('sandbox-ports-empty');
+    await openPopover(user);
 
-    await user.type(screen.getByTestId('sandbox-port-input'), '30x0');
-    await user.click(screen.getByTestId('sandbox-port-expose'));
+    await user.click(screen.getByTestId('sandbox-port-add'));
+    await user.type(screen.getByTestId('sandbox-port-input'), '30x0{Enter}');
 
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByTestId('sandbox-port-input').getAttribute('aria-invalid')).toBe('true'),
+    );
+    expect(addExposure).not.toHaveBeenCalled();
+  });
+
+  // The service is idempotent, so this is not a failure and not a second row.
+  it('sends nothing when the port is already exposed', async () => {
+    const user = userEvent.setup();
+    listExposures.mockResolvedValue({ exposures: [exposure(3000, 'http://a.acme.agyn:3000')] });
+    renderPorts();
+    await openPopover(user);
+
+    await user.click(screen.getByTestId('sandbox-port-add'));
+    await user.type(screen.getByTestId('sandbox-port-input'), '3000{Enter}');
+
+    await waitFor(() => expect(screen.queryByTestId('sandbox-port-input')).toBeNull());
     expect(addExposure).not.toHaveBeenCalled();
   });
 
@@ -97,9 +136,22 @@ describe('SandboxPorts', () => {
       exposures: [exposure(3000, 'http://a.acme.agyn:3000'), exposure(8080, 'http://a.acme.agyn:8080')],
     });
     renderPorts('workload-42');
+    await openPopover(user);
 
-    await user.click(await screen.findByTestId('sandbox-port-remove-8080'));
+    await user.click(screen.getByLabelText('Stop exposing port 8080'));
 
     await waitFor(() => expect(removeExposure).toHaveBeenCalledWith({ workloadId: 'workload-42', port: 8080 }));
+  });
+
+  it('escape leaves the editor without sending anything', async () => {
+    const user = userEvent.setup();
+    renderPorts();
+    await openPopover(user);
+
+    await user.click(screen.getByTestId('sandbox-port-add'));
+    await user.type(screen.getByTestId('sandbox-port-input'), '3000{Escape}');
+
+    await waitFor(() => expect(screen.queryByTestId('sandbox-port-input')).toBeNull());
+    expect(addExposure).not.toHaveBeenCalled();
   });
 });
