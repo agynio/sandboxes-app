@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { agentsClient } from '@/api/client';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SandboxPorts } from '@/components/SandboxPorts';
 import { SandboxTerminalTabs } from '@/components/SandboxTerminalTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -134,6 +135,11 @@ export function SandboxDetailPage() {
           value={expiresIn === null ? '' : formatRemaining(expiresIn)}
           testId="sandbox-expires"
         />
+        {/* Ports sit among the facts rather than in a strip of their own:
+            every port here shares one host, so the set collapses to a few port
+            numbers and the terminal keeps the space a second strip would take.
+            Only while there is a workload -- exposures belong to it. */}
+        {canAttach ? <SandboxPorts workloadId={workloadId} /> : null}
         <div className="ml-auto flex items-center gap-2">
           <Button
             variant="outline"
