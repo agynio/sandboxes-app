@@ -7,10 +7,26 @@
  * from the one being read.
  */
 
-export type TerminalTab = { id: number; ordinal: number };
+export type TerminalTab = {
+  id: number;
+  ordinal: number;
+  /**
+   * Names the shell this tab returns to. Stored in the sandbox layout, so a
+   * reload or another device reopens the same shells rather than fresh ones.
+   * Opaque and client-generated: ^[A-Za-z0-9_-]{1,64}$.
+   */
+  shellId: string;
+  /** Where the shell was last known to be, applied only on creation. */
+  cwd?: string;
+};
 
-export function openTab(tabs: TerminalTab[], id: number): TerminalTab[] {
-  return [...tabs, { id, ordinal: id }];
+/** Ids are opaque to the platform; a uuid is the simplest thing that collides with nothing. */
+export function newShellId(): string {
+  return crypto.randomUUID();
+}
+
+export function openTab(tabs: TerminalTab[], id: number, shellId: string = newShellId()): TerminalTab[] {
+  return [...tabs, { id, ordinal: id, shellId }];
 }
 
 export type CloseResult = {

@@ -171,7 +171,7 @@ export function SandboxDetailPage() {
 
       <div className="flex min-h-0 flex-1 flex-col">
         {canAttach ? (
-          <SandboxTerminalTabs workloadId={workloadId} />
+          <SandboxTerminalTabs workloadId={workloadId} sandboxId={sandboxId} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
             <div className="text-sm text-muted-foreground" data-testid="terminal-unavailable">

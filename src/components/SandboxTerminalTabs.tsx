@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { agentsClient } from '@/api/client';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
 import {
   closeTab as closeTabState,
   fallbackLabel,
   moveTab,
+  newShellId,
   openTab,
   type TerminalTab,
 } from '@/lib/terminalTabs';
@@ -15,13 +18,28 @@ import { cn } from '@/lib/utils';
  *
  * A sandbox supports concurrent sessions, so each tab is an independent
  * ticket, WebSocket and PTY. Background tabs stay mounted rather than being
- * torn down and rebuilt on return: the protocol has no resume, so unmounting
- * one would kill its shell and lose its scrollback.
+ * torn down and rebuilt on return: unmounting one drops its scrollback even
+ * where the shell behind it survives.
+ *
+ * Which tabs exist is the platform's record, not this page's. Each names a
+ * shell, and in an environment with persistent shells reopening the page
+ * returns to the same ones with their work still running; in one without, the
+ * names cost nothing and every tab is a fresh shell.
  */
 
-export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
+export function SandboxTerminalTabs({
+  workloadId,
+  sandboxId,
+}: {
+  workloadId: string;
+  sandboxId?: string;
+}) {
   const nextId = useRef(2);
-  const [tabs, setTabs] = useState<TerminalTab[]>([{ id: 1, ordinal: 1 }]);
+  const [tabs, setTabs] = useState<TerminalTab[]>([
+    { id: 1, ordinal: 1, shellId: newShellId() },
+  ]);
+  const [layoutVersion, setLayoutVersion] = useState<bigint>(0n);
+  const layoutLoaded = useRef(false);
   const [activeId, setActiveId] = useState(1);
   const [draggingId, setDraggingId] = useState<number | null>(null);
   // The order to restore if the drag is cancelled rather than dropped.
@@ -29,6 +47,57 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
   const droppedRef = useRef(false);
   // What each shell announces about itself, keyed by tab.
   const [labels, setLabels] = useState<Record<number, string>>({});
+
+  const layoutQuery = useQuery({
+    queryKey: ['sandbox-layout', sandboxId],
+    queryFn: () => agentsClient.getSandboxLayout({ sandboxId: sandboxId! }),
+    enabled: Boolean(sandboxId),
+    staleTime: Infinity,
+  });
+
+  // Applied once. A later refetch must not yank tabs out from under someone
+  // mid-keystroke; convergence across devices is a separate concern.
+  useEffect(() => {
+    const layout = layoutQuery.data?.layout;
+    if (!layout || layoutLoaded.current) return;
+    layoutLoaded.current = true;
+    setLayoutVersion(layout.version);
+    if (layout.tabs.length === 0) return;
+    const restored = layout.tabs.map((tab, index) => ({
+      id: index + 1,
+      ordinal: tab.number || index + 1,
+      shellId: tab.shellId,
+      cwd: tab.cwd,
+    }));
+    nextId.current = restored.length + 1;
+    setTabs(restored);
+    setActiveId(restored[0].id);
+  }, [layoutQuery.data]);
+
+  // Written on every change to the set, so a reload or another device sees the
+  // same strip. Failure is not surfaced: losing the record costs the tab names
+  // on the next visit, not the session in front of you.
+  useEffect(() => {
+    if (!sandboxId || !layoutLoaded.current) return;
+    let cancelled = false;
+    void agentsClient
+      .setSandboxLayout({
+        sandboxId,
+        version: layoutVersion,
+        tabs: tabs.map((tab) => ({
+          shellId: tab.shellId,
+          number: tab.ordinal,
+          cwd: tab.cwd,
+        })),
+      })
+      .then((response) => {
+        if (!cancelled && response.layout) setLayoutVersion(response.layout.version);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [tabs, sandboxId]);
 
   const setLabel = useCallback((id: number, label: string | null) => {
     setLabels((current) => {
@@ -236,6 +305,8 @@ export function SandboxTerminalTabs({ workloadId }: { workloadId: string }) {
           >
             <SandboxTerminal
               workloadId={workloadId}
+              shellId={tab.shellId}
+              shellCwd={tab.cwd}
               active={tab.id === activeId}
               onLabelChange={(label) => setLabel(tab.id, label)}
             />
