@@ -7,10 +7,40 @@
  * from the one being read.
  */
 
-export type TerminalTab = { id: number; ordinal: number };
+export type TerminalTab = {
+  id: number;
+  ordinal: number;
+  /**
+   * Names the shell this tab returns to. Stored in the sandbox layout, so a
+   * reload or another device reopens the same shells rather than fresh ones.
+   * Opaque and client-generated: ^[A-Za-z0-9_-]{1,64}$.
+   */
+  shellId: string;
+  /** Where the shell was last known to be, applied only on creation. */
+  cwd?: string;
+  /**
+   * When this tab was last the one being looked at. Stored so reopening the
+   * page returns to the shell you were in rather than the leftmost one.
+   */
+  lastAttachedAt?: Date;
+};
 
-export function openTab(tabs: TerminalTab[], id: number): TerminalTab[] {
-  return [...tabs, { id, ordinal: id }];
+/** The tab to open on, which is the one most recently looked at. */
+export function lastActiveTab(tabs: TerminalTab[]): TerminalTab | undefined {
+  return tabs.reduce<TerminalTab | undefined>((newest, tab) => {
+    if (!tab.lastAttachedAt) return newest;
+    if (!newest?.lastAttachedAt) return tab;
+    return tab.lastAttachedAt > newest.lastAttachedAt ? tab : newest;
+  }, undefined);
+}
+
+/** Ids are opaque to the platform; a uuid is the simplest thing that collides with nothing. */
+export function newShellId(): string {
+  return crypto.randomUUID();
+}
+
+export function openTab(tabs: TerminalTab[], id: number, shellId: string = newShellId()): TerminalTab[] {
+  return [...tabs, { id, ordinal: id, shellId }];
 }
 
 export type CloseResult = {

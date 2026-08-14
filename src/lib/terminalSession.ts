@@ -35,6 +35,14 @@ export type TerminalSessionTarget = {
   containerName: string;
   cols: number;
   rows: number;
+  /**
+   * Names the shell to attach to. Whether that shell outlives this session is
+   * the workload's answer, not ours — an environment with persistent shells
+   * returns us to the same one, and one without gives a fresh shell each time.
+   */
+  shellId?: string;
+  /** Where the shell starts, applied only when it has to be created. */
+  shellCwd?: string;
 };
 
 /**
@@ -116,6 +124,8 @@ export class TerminalSession {
         // Required. An unspecified kind is rejected rather than defaulted, so
         // the browser terminal has to name the one it wants.
         kind: SessionKind.SHELL,
+        shellId: target.shellId ?? '',
+        shellCwd: target.shellCwd ?? '',
       });
       ticket = session.ticket;
       websocketUrl = session.websocketUrl;

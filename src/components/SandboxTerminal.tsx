@@ -32,6 +32,10 @@ type SandboxTerminalProps = {
   active?: boolean;
   /** Reports the label the shell announces, or null when it announces none. */
   onLabelChange?: (label: string | null) => void;
+  /** Names the shell this tab returns to across reloads and devices. */
+  shellId?: string;
+  /** Where a newly created shell starts. */
+  shellCwd?: string;
 };
 
 export function SandboxTerminal({
@@ -39,6 +43,8 @@ export function SandboxTerminal({
   containerName = MAIN_CONTAINER,
   active = true,
   onLabelChange,
+  shellId,
+  shellCwd,
 }: SandboxTerminalProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -126,7 +132,7 @@ export function SandboxTerminal({
     // has fitted it. The frame-later fit below refines it; this stops the
     // session ever starting from a size nothing on screen matches.
     safeFit();
-    void session.open({ workloadId, containerName, cols: term.cols, rows: term.rows });
+    void session.open({ workloadId, containerName, cols: term.cols, rows: term.rows, shellId, shellCwd });
 
     return () => {
       cancelAnimationFrame(initialFit);
@@ -143,7 +149,7 @@ export function SandboxTerminal({
     // `active` and `resolvedTheme` are deliberately absent: neither switching
     // tabs nor switching theme may tear the session down. Both are handled by
     // the effects below, which touch the existing terminal instead.
-  }, [workloadId, containerName, attempt]);
+  }, [workloadId, containerName, attempt, shellId, shellCwd]);
 
   // Recolour in place. Rebuilding the terminal for this would kill the shell
   // and its scrollback to change two colours.
