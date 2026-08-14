@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { Timestamp } from '@bufbuild/protobuf/wkt';
+import { timestampDate, timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { agentsClient } from '@/api/client';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
 import {
@@ -70,7 +70,7 @@ export function SandboxTerminalTabs({
       ordinal: tab.number || index + 1,
       shellId: tab.shellId,
       cwd: tab.cwd,
-      lastAttachedAt: tab.lastAttachedAt ? tab.lastAttachedAt.toDate() : undefined,
+      lastAttachedAt: tab.lastAttachedAt ? timestampDate(tab.lastAttachedAt) : undefined,
     }));
     nextId.current = restored.length + 1;
     setTabs(restored);
@@ -92,7 +92,7 @@ export function SandboxTerminalTabs({
           shellId: tab.shellId,
           number: tab.ordinal,
           cwd: tab.cwd,
-          lastAttachedAt: tab.lastAttachedAt ? Timestamp.fromDate(tab.lastAttachedAt) : undefined,
+          lastAttachedAt: tab.lastAttachedAt ? timestampFromDate(tab.lastAttachedAt) : undefined,
         })),
       })
       .then((response) => {
