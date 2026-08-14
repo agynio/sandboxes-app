@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { Timestamp } from '@bufbuild/protobuf/wkt';
 import { agentsClient } from '@/api/client';
 import { SandboxTerminal } from '@/components/SandboxTerminal';
 import {
   closeTab as closeTabState,
   fallbackLabel,
+  lastActiveTab,
   moveTab,
   newShellId,
   openTab,
@@ -68,10 +70,12 @@ export function SandboxTerminalTabs({
       ordinal: tab.number || index + 1,
       shellId: tab.shellId,
       cwd: tab.cwd,
+      lastAttachedAt: tab.lastAttachedAt ? tab.lastAttachedAt.toDate() : undefined,
     }));
     nextId.current = restored.length + 1;
     setTabs(restored);
-    setActiveId(restored[0].id);
+    // The shell you were in, not the leftmost one.
+    setActiveId((lastActiveTab(restored) ?? restored[0]).id);
   }, [layoutQuery.data]);
 
   // Written on every change to the set, so a reload or another device sees the
@@ -88,6 +92,7 @@ export function SandboxTerminalTabs({
           shellId: tab.shellId,
           number: tab.ordinal,
           cwd: tab.cwd,
+          lastAttachedAt: tab.lastAttachedAt ? Timestamp.fromDate(tab.lastAttachedAt) : undefined,
         })),
       })
       .then((response) => {
@@ -98,6 +103,18 @@ export function SandboxTerminalTabs({
       cancelled = true;
     };
   }, [tabs, sandboxId]);
+
+  // Looking at a tab is what makes it the one to reopen on, so the stamp moves
+  // with the selection rather than with attaching -- every tab holds a session
+  // the whole time the page is open.
+  const selectTab = useCallback((id: number) => {
+    setActiveId(id);
+    setTabs((current) => {
+      const target = current.find((tab) => tab.id === id);
+      if (!target) return current;
+      return current.map((tab) => (tab.id === id ? { ...tab, lastAttachedAt: new Date() } : tab));
+    });
+  }, []);
 
   const setLabel = useCallback((id: number, label: string | null) => {
     setLabels((current) => {
@@ -113,7 +130,7 @@ export function SandboxTerminalTabs({
 
   const addTab = useCallback(() => {
     const id = nextId.current++;
-    setTabs((current) => openTab(current, id));
+    setTabs((current) => openTab(current, id).map((tab) => (tab.id === id ? { ...tab, lastAttachedAt: new Date() } : tab)));
     setActiveId(id);
   }, []);
 
@@ -249,7 +266,7 @@ export function SandboxTerminalTabs({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => setActiveId(tab.id)}
+                onClick={() => selectTab(tab.id)}
                 // A native drag reaches no keyboard, and a strip that can only
                 // be reordered with a mouse cannot be reordered at all by
                 // someone not using one.

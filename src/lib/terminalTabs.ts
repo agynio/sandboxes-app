@@ -18,7 +18,21 @@ export type TerminalTab = {
   shellId: string;
   /** Where the shell was last known to be, applied only on creation. */
   cwd?: string;
+  /**
+   * When this tab was last the one being looked at. Stored so reopening the
+   * page returns to the shell you were in rather than the leftmost one.
+   */
+  lastAttachedAt?: Date;
 };
+
+/** The tab to open on, which is the one most recently looked at. */
+export function lastActiveTab(tabs: TerminalTab[]): TerminalTab | undefined {
+  return tabs.reduce<TerminalTab | undefined>((newest, tab) => {
+    if (!tab.lastAttachedAt) return newest;
+    if (!newest?.lastAttachedAt) return tab;
+    return tab.lastAttachedAt > newest.lastAttachedAt ? tab : newest;
+  }, undefined);
+}
 
 /** Ids are opaque to the platform; a uuid is the simplest thing that collides with nothing. */
 export function newShellId(): string {
